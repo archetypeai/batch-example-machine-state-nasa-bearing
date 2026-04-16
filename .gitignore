@@ -1,0 +1,18 @@
+.env
+.DS_Store
+myenv/
+data/
+__pycache__/
+*.pyc
+*.rar
+*.7z
+*.zip
+/tmp/
+
+# Include small bearing dataset files (large files must be regenerated locally)
+# Generate large files locally with: python 1_prepare_data/convert_bearing_data.py
+#                                    python 1_prepare_data/generate_labels.py
+!data/bearing_healthy.csv
+!data/bearing_degraded.csv
+!data/bearing_quick_test_200.csv
+!data/bearing_nano_200.jsonl
