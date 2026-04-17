@@ -458,13 +458,27 @@ This searches over:
 | 64 | 7 | manhattan | uniform | 40.9% | 88.7% | 0.537 |
 | 32 | 5 | manhattan | uniform | 40.8% | — | 0.537 |
 
-**Key findings:**
+**Key findings from quick test:**
 - All top configs achieve **85-91% precision** — when the model predicts "healthy," it's almost always right
-- Small `window_size` (16-32) slightly outperforms large (64-128) on F1
+- Small `window_size` (16-32) slightly outperforms large (64-128) on quick test F1
 - `manhattan` metric achieves the highest precision (90.8%)
 - `weights` (uniform vs distance) has minimal impact
-- Quick test accuracy (~40%) is misleading due to the imbalanced dataset (91.5% healthy) — **precision and F1 are the meaningful metrics**
-- Full run F1 (79.5%) is dramatically better than quick test (54.8%), so optimize on quick test then validate at scale
+
+### Full Run Comparison (20M rows)
+
+| Metric | Default (window=64, k=5, euclidean) | Optimized (window=16, k=5, euclidean) |
+|--------|-------------------------------------|---------------------------------------|
+| **Accuracy** | **67.2%** | 50.7% |
+| **Precision** | 92.7% | 92.3% |
+| **Recall** | **69.6%** | 50.3% |
+| **F1** | **79.5%** | 65.1% |
+
+**The default config (window=64) wins at full scale.** The optimizer's quick-test winner (window=16) underperforms on the full dataset because:
+- `window=64` captures more temporal context per window (64 samples = 3.2ms of vibration at 20kHz)
+- `window=16` is too narrow to reliably distinguish healthy from degraded vibration patterns at scale
+- Quick test results (200 rows) don't always predict full-run performance
+
+**Recommendation:** Use the default config (`window_size=64`) for production. Always validate optimizer results with a full run before deploying.
 
 ## Data Attribution
 
