@@ -444,7 +444,27 @@ This searches over:
 | `metric` | euclidean, cosine, manhattan | Distance metric |
 | `weights` | uniform, distance | KNN weight function |
 
-**96 combinations** -- each takes ~1-2 minutes (4 columns is less compute than 28), so the full search completes in ~2-3 hours. Supports resume -- re-run after interruption and it skips completed combinations.
+**96 combinations** — each takes ~1-2 minutes (4 columns is less compute than 28), so the full search completes in ~2-3 hours. Supports resume — re-run after interruption and it skips completed combinations.
+
+### Optimization Results
+
+**Top 5 by F1 Score:**
+
+| window | k | metric | weights | Accuracy | Precision | F1 |
+|--------|---|--------|---------|----------|-----------|-----|
+| 16 | 5 | euclidean | uniform | 41.1% | 86.8% | **0.548** |
+| 32 | 3 | manhattan | uniform | 41.4% | **90.8%** | 0.544 |
+| 64 | 3 | euclidean | uniform | 40.1% | 85.7% | 0.539 |
+| 64 | 7 | manhattan | uniform | 40.9% | 88.7% | 0.537 |
+| 32 | 5 | manhattan | uniform | 40.8% | — | 0.537 |
+
+**Key findings:**
+- All top configs achieve **85-91% precision** — when the model predicts "healthy," it's almost always right
+- Small `window_size` (16-32) slightly outperforms large (64-128) on F1
+- `manhattan` metric achieves the highest precision (90.8%)
+- `weights` (uniform vs distance) has minimal impact
+- Quick test accuracy (~40%) is misleading due to the imbalanced dataset (91.5% healthy) — **precision and F1 are the meaningful metrics**
+- Full run F1 (79.5%) is dramatically better than quick test (54.8%), so optimize on quick test then validate at scale
 
 ## Data Attribution
 
