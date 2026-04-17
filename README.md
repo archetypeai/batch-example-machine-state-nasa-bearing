@@ -10,17 +10,14 @@ Uses the `omega_1_4_base` model with the `/v0.5/batch/jobs` endpoint.
 |------|--------|-------------|
 | Prepare data | `1_prepare_data/` | Convert raw bearing files to CSV, generate labels, split into n-shot/inference files |
 | Upload | `2_upload/` | Multipart presigned URL upload for large files (Python, shell, curl) |
-| Batch jobs | `3_batch_jobs/` | Machine State classification + Nano Inference text generation |
+| Batch jobs | `3_batch_jobs/` | Machine State classification (healthy vs degraded) |
 | Download | `4_download_outputs/` | Paginated output download via presigned S3 URLs |
 | Evaluate | `5_evaluate/` | Compare predictions against ground truth (accuracy, F1) |
 | Optimize | `3_batch_jobs/optimize_config.py` | Grid search over pipeline hyperparameters |
-| Fine-tune | `1_prepare_data/convert_to_inference_jsonl.py` | TBD -- fine-tuning endpoint not yet available |
 
-**Two pipelines:**
-- **Machine State** -- classifies vibration windows as "healthy" vs "degraded" using n-shot examples + KNN
-- **Nano Inference** -- generates natural language descriptions of bearing vibration data from sensor readings
+**Pipeline:** Machine State — classifies vibration windows as "healthy" vs "degraded" using n-shot examples + KNN
 
-**Quick start:** Small data files (n-shot, quick test, JSONL) are pre-built in `data/`. Large files (raw CSV, labeled CSV, full inference CSV) must be regenerated locally -- see [step 3 (Prepare Data)](#3-prepare-data).
+**Quick start:** Small data files (n-shot, quick test) are pre-built in `data/`. Large files (raw CSV, labeled CSV, full inference CSV) must be regenerated locally — see [step 3 (Prepare Data)](#3-prepare-data).
 
 ## 1. Setup
 
@@ -133,7 +130,7 @@ Each file contains 20,480 tab-separated rows with 4 columns (no headers) -- one 
 
 ## 3. Prepare Data
 
-> **Note on file sizes:** Steps 1 and 2 produce large files that are **not committed** to this repo. You must run these steps locally to regenerate them. The small output files (`bearing_healthy.csv`, `bearing_degraded.csv`, `bearing_quick_test_200.csv`, `bearing_nano_200.jsonl`) are pre-built and committed in `data/`.
+> **Note on file sizes:** Steps 1 and 2 produce large files that are **not committed** to this repo. You must run these steps locally to regenerate them. The small output files (`bearing_healthy.csv`, `bearing_degraded.csv`, `bearing_quick_test_200.csv`) are pre-built and committed in `data/`.
 
 ### Step 1: Convert raw bearing files to CSV
 
@@ -175,33 +172,12 @@ Notes:
 - The 4,000 n-shot samples are excluded from inference and quick test files
 - Random seed is fixed (42) for reproducibility
 
-### Step 3: Convert CSV to JSONL (for Nano Inference)
-
-The Nano Inference pipeline requires JSONL input. Convert CSV feature data to JSONL with vibration analyst prompts:
-
-```bash
-# Convert 200 rows for a quick test (recommended starting point)
-python 1_prepare_data/convert_to_inference_jsonl.py data/bearing_inference.csv data/bearing_nano_200.jsonl --max-rows 200
-
-# Convert a larger batch
-python 1_prepare_data/convert_to_inference_jsonl.py data/bearing_inference.csv data/bearing_nano_1000.jsonl --max-rows 1000
-```
-
-Each output line has `system` (with sensor definitions), `instruction`, and `prompt` fields:
-```json
-{"system": "You are a vibration analysis engineer...", "instruction": "Analyze this bearing vibration snapshot...", "prompt": "bearing_1: -0.049, bearing_2: -0.071, bearing_3: -0.132, bearing_4: -0.010"}
-```
-
-> **Note:** Use `--max-rows` to limit the output size. Nano Inference generates up to 256 tokens per row, so large files (millions of rows) will take a very long time or timeout. Start with 200-1000 rows and scale up as needed.
-
 ### Workflow
 
 ```
 1. Upload n-shot examples (bearing_healthy.csv, bearing_degraded.csv)
 2. Upload inference data (bearing_inference.csv)
-3. Run batch job:
-   a. Machine State -- classify healthy vs. degraded (CSV input)
-   b. Nano Inference -- describe bearing condition in natural language (JSONL input)
+3. Run Machine State batch job to classify healthy vs. degraded
 4. Download outputs and evaluate predictions
 ```
 
@@ -230,8 +206,6 @@ python 2_upload/upload_multipart.py data/bearing_inference.csv
 # Quick test for Machine State pipeline (200-row sample)
 python 2_upload/upload_multipart.py data/bearing_quick_test_200.csv
 
-# Quick test for Nano Inference pipeline (200 prompts)
-python 2_upload/upload_multipart.py data/bearing_nano_200.jsonl
 ```
 
 ### Shell Script
@@ -244,11 +218,8 @@ chmod +x 2_upload/upload_multipart.sh
 ./2_upload/upload_multipart.sh data/bearing_degraded.csv
 ./2_upload/upload_multipart.sh data/bearing_inference.csv
 
-# Quick test for Machine State pipeline (200-row sample)
+# Quick test (200-row sample)
 ./2_upload/upload_multipart.sh data/bearing_quick_test_200.csv
-
-# Quick test for Nano Inference pipeline (200 prompts)
-./2_upload/upload_multipart.sh data/bearing_nano_200.jsonl
 ```
 
 ### curl Commands
@@ -266,17 +237,13 @@ for FILE in bearing_healthy.csv bearing_degraded.csv bearing_inference.csv beari
   echo
 done
 
-# JSONL file for Nano Inference (small enough for simple upload)
-curl -s -X POST "$BASE_URL/files" \
-  -H "Authorization: Bearer $ATAI_API_KEY" \
-  -F "file=@data/bearing_nano_200.jsonl;type=text/plain"
 ```
 
 ## 5. Batch Jobs
 
-Create and monitor batch jobs via `POST /v0.5/batch/jobs`. Two pipeline types are available:
+Create and monitor batch jobs via `POST /v0.5/batch/jobs`.
 
-### Pipeline 1: Machine State Job Pipeline
+### Machine State Job Pipeline
 
 Classifies time-series data using n-shot examples. Uses the Newton foundation model to vectorize data windows, then a KNN classifier to predict class.
 
@@ -371,69 +338,6 @@ chmod +x 3_batch_jobs/create_machine_state_job.sh
 **curl:**
 See [3_batch_jobs/create_machine_state_job_curl.md](3_batch_jobs/create_machine_state_job_curl.md) for the full curl walkthrough.
 
-### Pipeline 2: Nano Inference Pipeline
-
-Text generation inference using Newton's language capabilities on input data files.
-
-**Pipeline key:** `nano-inference-pipeline`
-
-**Input ports:**
-- `worker.data` -- JSONL files (not raw CSV)
-
-**Input format:** Each line must be a JSON object with `system`, `instruction`, and/or `prompt` fields:
-```json
-{"system": "You are a helpful assistant.", "instruction": "Answer concisely.", "prompt": "What is the bearing condition?"}
-```
-
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `system` | string | No | System prompt |
-| `instruction` | string | No | Task instruction |
-| `prompt` | string | No | User prompt / input text |
-| `inputs` | array | No | Multimodal inputs (images, video) |
-
-At least one text field should be non-empty. To convert CSV data to JSONL, see [step 3](#step-3-convert-csv-to-jsonl-for-nano-inference).
-
-**Prerequisites:** Upload `bearing_nano_200.jsonl` first (see [step 4](#4-upload-files)).
-
-**Config:**
-```yaml
-worker:
-  parallelism: 1
-  config:
-    generation:
-      do_sample: true
-      max_new_tokens: 256
-      repetition_penalty: 1
-      temperature: 0.7
-      top_k: 20
-      top_p: 0.8
-```
-
-#### Quick test (200 prompts)
-
-Uses `bearing_nano_200.jsonl` -- completes in a few minutes:
-
-**Python:**
-```bash
-python 3_batch_jobs/create_nano_inference_job.py
-```
-
-**Shell:**
-```bash
-chmod +x 3_batch_jobs/create_nano_inference_job.sh
-./3_batch_jobs/create_nano_inference_job.sh
-```
-
-**curl:**
-See [3_batch_jobs/create_nano_inference_job_curl.md](3_batch_jobs/create_nano_inference_job_curl.md) for the full curl walkthrough.
-
-**Important notes:**
-- Raw CSV input will result in `"error": "parse error"` for every line -- must use JSONL format
-- Include sensor definitions in the `system` prompt for better results
-- For classification tasks, use **Machine State Pipeline** instead
-- Large files (millions of rows) will timeout -- keep batches to 200-1000 rows
-
 ### Monitoring Jobs
 
 ```bash
@@ -522,19 +426,6 @@ Full run results (`omega_1_4_base`, window=64, k=5, euclidean, ~3.2 hours):
 | HIGGS physics | omega_1_4_base | Independent events (not time series) | 48.8% |
 
 The omega models excel on real time-series data where sliding windows capture meaningful temporal patterns. They do not work on non-temporal data like HIGGS where consecutive rows are independent observations.
-
-### Nano Inference Pipeline
-
-Nano Inference outputs are natural language descriptions, not classification labels, so there's no automated evaluation. Download the outputs and review manually:
-
-```bash
-python 4_download_outputs/download_outputs.py <nano_job_id> outputs/
-```
-
-Each output line contains:
-```json
-{"line_index": 0, "prediction": "Based on the vibration readings, this bearing appears to be operating within normal parameters..."}
-```
 
 ## 7. Config Optimization
 
