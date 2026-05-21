@@ -30,7 +30,7 @@ JOB_RESPONSE=$(/usr/bin/curl -s -X POST "$BASE_URL/batch/jobs" \
   -d '{
     "name": "bearing-health-classification-sh",
     "pipeline_type": "batch",
-    "pipeline_key": "machine-state-job-pipeline",
+    "pipeline_key": "machine-state-classification",
     "inputs": {
       "worker.inference": [{"file_id": "bearing_inference.csv"}],
       "worker.n_shots": [

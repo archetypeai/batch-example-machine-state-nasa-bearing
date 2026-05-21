@@ -45,7 +45,7 @@ DATA_COLUMNS = ["bearing_1", "bearing_2", "bearing_3", "bearing_4"]
 JOB_PAYLOAD = {
     "name": "bearing-health-classification",
     "pipeline_type": "batch",
-    "pipeline_key": "machine-state-job-pipeline",
+    "pipeline_key": "machine-state-classification",
     "inputs": {
         "worker.inference": [
             {"file_id": "bearing_inference.csv"}
