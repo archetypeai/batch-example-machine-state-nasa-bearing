@@ -163,14 +163,15 @@ Output files:
 |------|------|------|----------|
 | `bearing_healthy.csv` | 2,000 | ~50 KB | Yes |
 | `bearing_degraded.csv` | 2,000 | ~50 KB | Yes |
-| `bearing_inference.csv` | ~20,148,320 | ~500 MB | No |
+| `bearing_inference.csv` | ~20,111,360 | ~680 MB | No |
 | `bearing_quick_test_200.csv` | 200 | ~5 KB | Yes |
 
 Notes:
 - Labels are from file position in the run-to-failure test (not derived from features)
 - Dataset breakdown: ~91.7% healthy vs ~8.3% degraded
-- The 4,000 n-shot samples are excluded from inference and quick test files
-- Random seed is fixed (42) for reproducibility
+- Shots are **2,000 consecutive samples from a single snapshot file** (~98 ms of 20.48 kHz vibration data), preserving temporal contiguity for the omega model. Healthy shot source = snapshot #100, degraded shot source = snapshot #950 (mid-class to avoid edge effects). The previous prep used `random.sample(...)` rows scattered across the entire 20.15M-row timeline, which destroyed the temporal structure n-shot examples are supposed to capture.
+- Inference is the full labeled CSV minus the two shot snapshot files (40,960 rows excluded at clean snapshot-file boundaries — no per-row "holes" inside otherwise-contiguous snapshots).
+- Quick test is 200 contiguous samples from snapshot #920 (different from both shot files).
 
 ### Workflow
 
