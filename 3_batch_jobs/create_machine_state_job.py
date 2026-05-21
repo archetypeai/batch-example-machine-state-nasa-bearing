@@ -48,11 +48,11 @@ JOB_PAYLOAD = {
     "pipeline_key": "machine-state-classification",
     "inputs": {
         "worker.inference": [
-            {"file_id": "bearing_inference.csv"}
+            {"file_id": "bearing_inference_v3.csv"}
         ],
         "worker.n_shots": [
-            {"file_id": "bearing_healthy.csv", "metadata": {"class": "healthy"}},
-            {"file_id": "bearing_degraded.csv", "metadata": {"class": "degraded"}},
+            {"file_id": "bearing_healthy_v2.csv", "metadata": {"class": "healthy"}},
+            {"file_id": "bearing_degraded_v2.csv", "metadata": {"class": "degraded"}},
         ],
     },
     "parameters": {

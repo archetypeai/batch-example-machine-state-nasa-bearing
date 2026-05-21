@@ -91,13 +91,22 @@ def abort_upload(upload_id: str):
 # Main
 # ---------------------------------------------------------------------------
 def main():
-    if len(sys.argv) < 2:
-        print(f"Usage: {sys.argv[0]} <file_path>")
+    args = sys.argv[1:]
+    rename_to = None
+    if "--as" in args:
+        i = args.index("--as")
+        if i + 1 >= len(args):
+            print("Usage: --as requires a file_id argument")
+            sys.exit(1)
+        rename_to = args[i + 1]
+        args = args[:i] + args[i + 2:]
+    if not args:
+        print(f"Usage: {sys.argv[0]} <file_path> [--as <file_id>]")
         sys.exit(1)
 
-    file_path = sys.argv[1]
+    file_path = args[0]
     file_size = os.path.getsize(file_path)
-    filename = os.path.basename(file_path)
+    filename = rename_to if rename_to else os.path.basename(file_path)
 
     print(f"{'='*60}")
     print(f" Archetype AI Multipart Upload")
