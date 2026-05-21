@@ -19,6 +19,17 @@ Uses the `omega_1_4_base` model with the `/v0.5/batch/jobs` endpoint.
 
 **Quick start:** Small data files (n-shot, quick test) are pre-built in `data/`. Large files (raw CSV, labeled CSV, full inference CSV) must be regenerated locally — see [step 3 (Prepare Data)](#3-prepare-data).
 
+## Recent prep change: contiguous shots
+
+| | Before | After |
+|---|---|---|
+| Shot construction | `random.sample(healthy_rows, 2000)` scattered across 20.15M rows | 2,000 contiguous rows from a single ~1 s snapshot file (#100 healthy, #950 degraded) |
+| Inference file | Full labeled CSV minus 4,000 random rows (thousands of micro-holes) | Full labeled CSV minus 2 entire shot snapshots (40,960 rows / 2 clean holes at existing file boundaries) |
+| Preflight | 12 PASS / 0 WARN / 2 FAIL (timestamp on both shot files) | 14 PASS / 0 WARN / 0 FAIL |
+| Z-scoring | n/a | Not added — feature_scale already PASSes (~0.5–0.8 decades, all channels accelerometer-g) |
+
+The previous prep destroyed temporal continuity in both directions: shot files were random rows scattered across the timeline (invalid as time-series n-shot examples), and the inference file had thousands of single-row "holes" where shot rows had been pulled, which the sliding window silently glues across. See the [`omega-model-performance`](https://github.com/archetypeai/omega-model-performance) cross-repo writeup for the full pattern.
+
 ## 1. Setup
 
 ```bash
