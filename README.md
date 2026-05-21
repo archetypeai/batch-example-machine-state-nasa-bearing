@@ -21,14 +21,50 @@ Uses the `omega_1_4_base` model with the `/v0.5/batch/jobs` endpoint.
 
 ## Recent prep change: contiguous shots
 
+The previous prep destroyed temporal continuity in both directions: shot files were random rows scattered across the 20.15M-row timeline (invalid as time-series n-shot examples — preflight FAILed `timestamp_monotonic` on both), and the inference file had thousands of single-row "holes" where shot rows had been pulled, which the sliding window silently glues across. See the [`omega-model-performance`](https://github.com/archetypeai/omega-model-performance) cross-repo writeup for the full pattern across the seven sibling repos.
+
+### What changed
+
 | | Before | After |
 |---|---|---|
 | Shot construction | `random.sample(healthy_rows, 2000)` scattered across 20.15M rows | 2,000 contiguous rows from a single ~1 s snapshot file (#100 healthy, #950 degraded) |
 | Inference file | Full labeled CSV minus 4,000 random rows (thousands of micro-holes) | Full labeled CSV minus 2 entire shot snapshots (40,960 rows / 2 clean holes at existing file boundaries) |
-| Preflight | 12 PASS / 0 WARN / 2 FAIL (timestamp on both shot files) | 14 PASS / 0 WARN / 0 FAIL |
-| Z-scoring | n/a | Not added — feature_scale already PASSes (~0.5–0.8 decades, all channels accelerometer-g) |
+| Optimizer eval target | 200 random rows from inference (single-class drift, no F1 signal) | 40,960-row class-balanced slice (`bearing_opt_slice.csv`) — one healthy snapshot + one degraded snapshot, both non-shot, non-quick-test |
+| Preflight | 12 PASS / 0 WARN / 2 FAIL (`timestamp_monotonic` on both shot files) | **14 PASS / 0 WARN / 0 FAIL** |
+| Z-scoring | n/a | Not added — `feature_scale` already PASSes (~0.5-0.8 decades, all four channels are accelerometer-g) |
 
-The previous prep destroyed temporal continuity in both directions: shot files were random rows scattered across the timeline (invalid as time-series n-shot examples), and the inference file had thousands of single-row "holes" where shot rows had been pulled, which the sliding window silently glues across. See the [`omega-model-performance`](https://github.com/archetypeai/omega-model-performance) cross-repo writeup for the full pattern.
+### Performance evidence so far
+
+**96-combo optimizer on `bearing_opt_slice.csv`** (40,960 class-balanced rows) — same grid, same model, only prep changed:
+
+| Prep | Top config | Accuracy | F1 | Precision | Recall |
+|---|---|---:|---:|---:|---:|
+| Before (random shots, eval on 200-row `quick_test_200`) | w=16, k=5, euclidean, uniform | 0.411 | 0.548 | — | — |
+| **After (contiguous shots, eval on `opt_slice`)** | **w=128, k=11, euclidean, uniform** | **0.863** | **0.842** | **1.000** | **0.727** |
+
+Caveat: the two rows aren't strictly apples-to-apples — the eval slice changed too (the old `quick_test_200` had no usable F1 signal once we made shots contiguous, since a contiguous 200-row pure-class slice trivially scores 100% for any config that finds the class). What this table *does* show: with the new prep, **default config (w=64, k=5, euclidean, uniform) hits acc 0.842 / F1 0.815 on the same opt_slice** — already comfortably above the old setup's optimized-best of F1 0.548.
+
+**Window size dominates** in the new optimizer leaderboard:
+
+| `window_size` | Mean F1 | Max F1 | Min F1 |
+|---:|---:|---:|---:|
+| 16 | 0.716 | 0.730 | 0.699 |
+| 32 | 0.808 | 0.818 | 0.795 |
+| 64 (default) | 0.808 | 0.819 | 0.797 |
+| 128 | **0.824** | **0.842** | 0.801 |
+
+All 24 configs at w=128 outscore all 24 configs at w=16 on F1. With the old random-shot prep, the optimizer winner was w=16 — that result reverses cleanly under contiguous shots.
+
+**Full inference (20.1M rows) on default and optimized configs is currently running on the dev endpoint** — see [Status](#full-run-status) below. Numbers will land in this README once both jobs complete.
+
+### Full-run status
+
+| Job | Config | Started | Status |
+|---|---|---|---|
+| `job_0qbe3evzdh9cb9ar7x9xhzhb1b` | default (w=64, k=5, euclidean, uniform) | 2026-05-21 16:08 UTC | _running_ |
+| `job_6q44ffms4m8gcr40r1bj3xwa1v` | optimized (w=128, k=11, euclidean, uniform) | 2026-05-21 17:11 UTC | _pending_ |
+
+For reference, the published pre-PR baseline on the same `omega_1_4_base` + 20M-row inference (with random-sample shots) was: default 67.2% / F1 0.795 (healthy); optimized 50.7% / F1 0.651 — i.e. the old optimizer was a net regression at full scale.
 
 ## 1. Setup
 
