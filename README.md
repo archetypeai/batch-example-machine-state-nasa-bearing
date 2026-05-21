@@ -176,6 +176,7 @@ Output files:
 | `bearing_degraded.csv` | 2,000 | ~50 KB | Yes |
 | `bearing_inference.csv` | ~20,111,360 | ~680 MB | No |
 | `bearing_quick_test_200.csv` | 200 | ~5 KB | Yes |
+| `bearing_opt_slice.csv` | 40,960 | ~1 MB | Yes |
 
 Notes:
 - Labels are from file position in the run-to-failure test (not derived from features)
@@ -183,6 +184,7 @@ Notes:
 - Shots are **2,000 consecutive samples from a single snapshot file** (~98 ms of 20.48 kHz vibration data), preserving temporal contiguity for the omega model. Healthy shot source = snapshot #100, degraded shot source = snapshot #950 (mid-class to avoid edge effects). The previous prep used `random.sample(...)` rows scattered across the entire 20.15M-row timeline, which destroyed the temporal structure n-shot examples are supposed to capture.
 - Inference is the full labeled CSV minus the two shot snapshot files (40,960 rows excluded at clean snapshot-file boundaries — no per-row "holes" inside otherwise-contiguous snapshots).
 - Quick test is 200 contiguous samples from snapshot #920 (different from both shot files).
+- Optimizer slice (`bearing_opt_slice.csv`) is a 40,960-row class-balanced stitched slice (one healthy snapshot #800 + one degraded snapshot #970). `3_batch_jobs/optimize_config.py` uses this instead of `quick_test_200` because a pure single-class quick test gives the 96-combo grid search no signal (every config trivially scores 100% if all rows are one class).
 
 ### Workflow
 

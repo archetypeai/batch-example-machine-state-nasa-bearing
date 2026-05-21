@@ -14,6 +14,7 @@ Output:
     data/bearing_degraded.csv         - 2,000-row contiguous shot (one snapshot file)
     data/bearing_inference.csv        - Full labeled CSV minus the two shot snapshot files
     data/bearing_quick_test_200.csv   - 200-row contiguous block (one snapshot file)
+    data/bearing_opt_slice.csv        - 40,960-row class-balanced slice (one healthy + one degraded snapshot)
 
 Key changes from earlier random-sample prep:
   * Shots are 2,000 consecutive samples from a single snapshot file (~98 ms of
@@ -58,6 +59,16 @@ TOTAL_SNAPSHOTS = 984
 HEALTHY_SHOT_FILE_IDX = 100   # mid-healthy
 DEGRADED_SHOT_FILE_IDX = 950  # mid-degraded, fault well-developed
 QUICK_TEST_FILE_IDX = 920     # early-degraded, distinct from both shots
+
+# Class-diverse slice for config optimization (bearing_opt_slice.csv).
+# 3W repo hit a hard problem with its 200-row pure-class quick test: every KNN
+# config that found that class scored ~100% on it, so the grid search had no
+# signal. We sidestep that by stitching one full healthy snapshot (#800) with
+# one full degraded snapshot (#970) -- 40,960 class-balanced rows, both runs
+# physically contiguous within their class block, neither overlapping with
+# the shot snapshots (#100, #950) or the quick-test snapshot (#920).
+OPT_SLICE_HEALTHY_FILE_IDX = 800
+OPT_SLICE_DEGRADED_FILE_IDX = 970
 
 
 def fmt_size(nbytes):
@@ -133,7 +144,7 @@ def main():
         f"DEGRADED_SHOT_FILE_IDX={DEGRADED_SHOT_FILE_IDX} is not in degraded region"
 
     # --- Stage 1: extract contiguous shots from single snapshot files --------
-    print(f"[1/3] Extracting contiguous shots ({N_SHOT_PER_CLASS} rows each)...")
+    print(f"[1/4] Extracting contiguous shots ({N_SHOT_PER_CLASS} rows each)...")
     t0 = time.time()
 
     shots = [
@@ -153,7 +164,7 @@ def main():
     print()
 
     # --- Stage 2: inference = labeled CSV minus the two shot snapshot files --
-    print("[2/3] Writing bearing_inference.csv "
+    print("[2/4] Writing bearing_inference.csv "
           "(full labeled CSV minus shot snapshot files)...")
     t0 = time.time()
 
@@ -185,7 +196,7 @@ def main():
     print()
 
     # --- Stage 3: quick test from a third snapshot file ----------------------
-    print(f"[3/3] Picking contiguous {QUICK_TEST_SIZE}-row quick test...")
+    print(f"[3/4] Picking contiguous {QUICK_TEST_SIZE}-row quick test...")
     t0 = time.time()
 
     qt_src_path = os.path.join(RAW_DIR, filenames[QUICK_TEST_FILE_IDX - 1])
@@ -196,6 +207,35 @@ def main():
     print(f"  bearing_quick_test_200.csv  {len(qt_rows):>6} rows  "
           f"src=snapshot #{QUICK_TEST_FILE_IDX} ({filenames[QUICK_TEST_FILE_IDX - 1]}, "
           f"{file_label(QUICK_TEST_FILE_IDX)})")
+    print(f"  ({time.time() - t0:.1f}s)")
+    print()
+
+    # --- Stage 4: class-balanced optimizer slice -----------------------------
+    # Mirrors archetypeai-batch-examples-3w's 3w_opt_slice.csv pattern: the
+    # 96-combo config optimizer needs a slice that contains *both* classes,
+    # or every config either trivially scores 100% (single-class slice) or
+    # gives no F1 signal. We stitch one full healthy snapshot (#800) with one
+    # full degraded snapshot (#970). Both runs are physically contiguous
+    # within their own snapshot block; the one boundary jump between them is
+    # structurally identical to the ~983 snapshot-boundary jumps already
+    # present in bearing_inference.csv, so the model sees nothing unusual.
+    print("[4/4] Building class-balanced optimizer slice "
+          "(bearing_opt_slice.csv)...")
+    t0 = time.time()
+
+    opt_h_src = os.path.join(RAW_DIR, filenames[OPT_SLICE_HEALTHY_FILE_IDX - 1])
+    opt_h_start = (OPT_SLICE_HEALTHY_FILE_IDX - 1) * ROWS_PER_SNAPSHOT
+    opt_h_rows = read_snapshot_rows(opt_h_src, ROWS_PER_SNAPSHOT, opt_h_start)
+
+    opt_d_src = os.path.join(RAW_DIR, filenames[OPT_SLICE_DEGRADED_FILE_IDX - 1])
+    opt_d_start = (OPT_SLICE_DEGRADED_FILE_IDX - 1) * ROWS_PER_SNAPSHOT
+    opt_d_rows = read_snapshot_rows(opt_d_src, ROWS_PER_SNAPSHOT, opt_d_start)
+
+    opt_path = os.path.join(DATA_DIR, "bearing_opt_slice.csv")
+    write_csv(opt_path, opt_h_rows + opt_d_rows)
+    print(f"  bearing_opt_slice.csv     {len(opt_h_rows) + len(opt_d_rows):>6} rows  "
+          f"({len(opt_h_rows)} healthy from #{OPT_SLICE_HEALTHY_FILE_IDX}, "
+          f"{len(opt_d_rows)} degraded from #{OPT_SLICE_DEGRADED_FILE_IDX})")
     print(f"  ({time.time() - t0:.1f}s)")
     print()
 
@@ -211,6 +251,8 @@ def main():
           f"(982 of 984 snapshots; shot snapshots excluded)")
     print(f"  bearing_quick_test_200.csv    {QUICK_TEST_SIZE:>12,} rows  "
           f"(contiguous from snapshot #{QUICK_TEST_FILE_IDX})")
+    print(f"  bearing_opt_slice.csv         {len(opt_h_rows) + len(opt_d_rows):>12,} rows  "
+          f"(class-balanced: snapshot #{OPT_SLICE_HEALTHY_FILE_IDX} + #{OPT_SLICE_DEGRADED_FILE_IDX})")
     print()
     print("Done! Next steps:")
     print("  python 1_prepare_data/convert_to_inference_jsonl.py data/bearing_inference.csv data/bearing_nano_200.jsonl --max-rows 200")
