@@ -1,7 +1,7 @@
 .env
 .DS_Store
 myenv/
-data/
+data/*
 __pycache__/
 *.pyc
 *.rar
@@ -15,4 +15,5 @@ __pycache__/
 !data/bearing_healthy.csv
 !data/bearing_degraded.csv
 !data/bearing_quick_test_200.csv
+!data/bearing_opt_slice.csv
 !data/bearing_nano_200.jsonl

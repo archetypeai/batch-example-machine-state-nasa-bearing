@@ -60,10 +60,10 @@ FIXED_PARAMS = {
     "model_type": "omega_1_4_base",
 }
 
-INFERENCE_FILE = "bearing_quick_test_200.csv"
+INFERENCE_FILE = "bearing_opt_slice.csv"  # 40,960-row class-balanced slice (one healthy + one degraded snapshot)
 N_SHOT_FILES = [
-    {"file_id": "bearing_healthy.csv", "metadata": {"class": "healthy"}},
-    {"file_id": "bearing_degraded.csv", "metadata": {"class": "degraded"}},
+    {"file_id": "bearing_healthy_v2.csv", "metadata": {"class": "healthy"}},
+    {"file_id": "bearing_degraded_v2.csv", "metadata": {"class": "degraded"}},
 ]
 
 POSITIVE_CLASS = "healthy"

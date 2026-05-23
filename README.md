@@ -19,6 +19,73 @@ Uses the `omega_1_4_base` model with the `/v0.5/batch/jobs` endpoint.
 
 **Quick start:** Small data files (n-shot, quick test) are pre-built in `data/`. Large files (raw CSV, labeled CSV, full inference CSV) must be regenerated locally — see [step 3 (Prepare Data)](#3-prepare-data).
 
+## Recent prep change: contiguous shots
+
+The previous prep destroyed temporal continuity in both directions: shot files were random rows scattered across the 20.15M-row timeline (invalid as time-series n-shot examples — preflight FAILed `timestamp_monotonic` on both), and the inference file had thousands of single-row "holes" where shot rows had been pulled, which the sliding window silently glues across. See the [`omega-model-performance`](https://github.com/archetypeai/omega-model-performance) cross-repo writeup for the full pattern across the seven sibling repos.
+
+### What changed
+
+| | Before | After |
+|---|---|---|
+| Shot construction | `random.sample(healthy_rows, 2000)` scattered across 20.15M rows | 2,000 contiguous rows from a single ~1 s snapshot file (#100 healthy, #950 degraded) |
+| Inference file | Full labeled CSV minus 4,000 random rows (thousands of micro-holes) | Full labeled CSV minus 2 entire shot snapshots (40,960 rows / 2 clean holes at existing file boundaries) |
+| Optimizer eval target | 200 random rows from inference (single-class drift, no F1 signal) | 40,960-row class-balanced slice (`bearing_opt_slice.csv`) — one healthy snapshot + one degraded snapshot, both non-shot, non-quick-test |
+| Preflight | 12 PASS / 0 WARN / 2 FAIL (`timestamp_monotonic` on both shot files) | **14 PASS / 0 WARN / 0 FAIL** |
+| Z-scoring | n/a | Not added — `feature_scale` already PASSes (~0.5-0.8 decades, all four channels are accelerometer-g) |
+
+### Performance evidence so far
+
+**96-combo optimizer on `bearing_opt_slice.csv`** (40,960 class-balanced rows) — same grid, same model, only prep changed:
+
+| Prep | Top config | Accuracy | F1 | Precision | Recall |
+|---|---|---:|---:|---:|---:|
+| Before (random shots, eval on 200-row `quick_test_200`) | w=16, k=5, euclidean, uniform | 0.411 | 0.548 | — | — |
+| **After (contiguous shots, eval on `opt_slice`)** | **w=128, k=11, euclidean, uniform** | **0.863** | **0.842** | **1.000** | **0.727** |
+
+Caveat: the two rows aren't strictly apples-to-apples — the eval slice changed too (the old `quick_test_200` had no usable F1 signal once we made shots contiguous, since a contiguous 200-row pure-class slice trivially scores 100% for any config that finds the class). What this table *does* show: with the new prep, **default config (w=64, k=5, euclidean, uniform) hits acc 0.842 / F1 0.815 on the same opt_slice** — already comfortably above the old setup's optimized-best of F1 0.548.
+
+**Window size dominates** in the new optimizer leaderboard:
+
+| `window_size` | Mean F1 | Max F1 | Min F1 |
+|---:|---:|---:|---:|
+| 16 | 0.716 | 0.730 | 0.699 |
+| 32 | 0.808 | 0.818 | 0.795 |
+| 64 (default) | 0.808 | 0.819 | 0.797 |
+| 128 | **0.824** | **0.842** | 0.801 |
+
+All 24 configs at w=128 outscore all 24 configs at w=16 on F1. With the old random-shot prep, the optimizer winner was w=16 — that result reverses cleanly under contiguous shots, and the full-run numbers below confirm the same direction at scale.
+
+### Full-run results (20.1M rows)
+
+Both default and optimized configs were re-run end-to-end on the new contiguous-shot prep. The dev endpoint OOM'd both jobs at ~7-8% after ~15-19 hours (`k8s exit=137`, BackoffLimitExceeded); the jobs were re-submitted on staging where they completed cleanly in ~3.5 hours each.
+
+| Config | Accuracy | F1 (healthy) | Precision | Recall | vs. published random-shot baseline |
+|---|---:|---:|---:|---:|---|
+| **Default** (w=64, k=5, euclidean, uniform) | **0.8504** | **0.9120** | 0.9889 | 0.8461 | was 67.2% / F1 0.795 → **+17.8pp acc / +0.117 F1** |
+| **Optimized** (w=128, k=11, euclidean, uniform) | **0.9195** | **0.9542** | 0.9955 | 0.9162 | was 50.7% / F1 0.651 → **+41.3pp acc / +0.303 F1** |
+
+**Two structural shifts from prep alone** (same model, same configs):
+
+1. **Optimization verdict flipped.** With random-shot prep, default beat optimized by 16.5pp ("use the default for production"). With contiguous-shot prep, optimized beats default by 6.9pp — the grid-search winner now actually generalizes to the full run.
+2. **Generic `omega_1_4_base` clears 92%**, comparable to Volve's fine-tuned `omega_1_3_surface` result on drilling data. The fault signal is strong once the n-shot examples represent contiguous time series.
+
+### Why the prediction count is smaller than the label count
+
+The evaluator may report fewer predictions than there are rows in `bearing_raw_labeled.csv`. This is expected; there are two distinct sources of gap:
+
+```
+Labeled CSV rows ............................... 20,152,320
+  − Shot snapshots excluded from inference (#100 + #950) .... 40,960   (interior gap)
+  = Inference file rows .......................... 20,111,360
+  − Trailing window (window_size − 1) .................. 63 / 127       (tail gap)
+  = Predictions ................................. 20,111,297 (default) / 20,111,233 (optimized)
+```
+
+- **Interior gap of 40,960 rows** — the two shot snapshots (#100 healthy, #950 degraded) are deliberately excluded from the inference file so the model isn't tested on the exact data it was trained on. They still appear in `bearing_raw_labeled.csv` (ground truth keeps everything), so a naive `predictions vs labels` row count off by ~41K is *by design*.
+- **Trailing gap of `window_size − 1`** — sliding-window inference with `step_size = 1` produces a prediction at the *end* of each window. The last `W − 1` rows of the inference file can't be a window endpoint (there aren't W more rows after them). At `window_size = 64` that's 63 rows, at `window_size = 128` it's 127 rows. So in the optimized job, the highest predicted timestamp is `20,152,319 − 127 = 20,152,192`.
+
+This does **not** bias the accuracy/F1 — the evaluator does an inner join on timestamp (`Matched: 20,111,233` with `Unmatched: 0` for the optimized job). Every prediction it makes is checked against ground truth; the 41K rows with no prediction simply aren't in the denominator.
+
 ## 1. Setup
 
 ```bash
@@ -163,14 +230,17 @@ Output files:
 |------|------|------|----------|
 | `bearing_healthy.csv` | 2,000 | ~50 KB | Yes |
 | `bearing_degraded.csv` | 2,000 | ~50 KB | Yes |
-| `bearing_inference.csv` | ~20,148,320 | ~500 MB | No |
+| `bearing_inference.csv` | ~20,111,360 | ~680 MB | No |
 | `bearing_quick_test_200.csv` | 200 | ~5 KB | Yes |
+| `bearing_opt_slice.csv` | 40,960 | ~1 MB | Yes |
 
 Notes:
 - Labels are from file position in the run-to-failure test (not derived from features)
 - Dataset breakdown: ~91.7% healthy vs ~8.3% degraded
-- The 4,000 n-shot samples are excluded from inference and quick test files
-- Random seed is fixed (42) for reproducibility
+- Shots are **2,000 consecutive samples from a single snapshot file** (~98 ms of 20.48 kHz vibration data), preserving temporal contiguity for the omega model. Healthy shot source = snapshot #100, degraded shot source = snapshot #950 (mid-class to avoid edge effects). The previous prep used `random.sample(...)` rows scattered across the entire 20.15M-row timeline, which destroyed the temporal structure n-shot examples are supposed to capture.
+- Inference is the full labeled CSV minus the two shot snapshot files (40,960 rows excluded at clean snapshot-file boundaries — no per-row "holes" inside otherwise-contiguous snapshots).
+- Quick test is 200 contiguous samples from snapshot #920 (different from both shot files).
+- Optimizer slice (`bearing_opt_slice.csv`) is a 40,960-row class-balanced stitched slice (one healthy snapshot #800 + one degraded snapshot #970). `3_batch_jobs/optimize_config.py` uses this instead of `quick_test_200` because a pure single-class quick test gives the 96-combo grid search no signal (every config trivially scores 100% if all rows are one class).
 
 ### Workflow
 
