@@ -53,18 +53,38 @@ Caveat: the two rows aren't strictly apples-to-apples — the eval slice changed
 | 64 (default) | 0.808 | 0.819 | 0.797 |
 | 128 | **0.824** | **0.842** | 0.801 |
 
-All 24 configs at w=128 outscore all 24 configs at w=16 on F1. With the old random-shot prep, the optimizer winner was w=16 — that result reverses cleanly under contiguous shots.
+All 24 configs at w=128 outscore all 24 configs at w=16 on F1. With the old random-shot prep, the optimizer winner was w=16 — that result reverses cleanly under contiguous shots, and the full-run numbers below confirm the same direction at scale.
 
-**Full inference (20.1M rows) on default and optimized configs is currently running on the dev endpoint** — see [Status](#full-run-status) below. Numbers will land in this README once both jobs complete.
+### Full-run results (20.1M rows)
 
-### Full-run status
+Both default and optimized configs were re-run end-to-end on the new contiguous-shot prep. The dev endpoint OOM'd both jobs at ~7-8% after ~15-19 hours (`k8s exit=137`, BackoffLimitExceeded); the jobs were re-submitted on staging where they completed cleanly in ~3.5 hours each.
 
-| Job | Config | Started | Status |
-|---|---|---|---|
-| `job_0qbe3evzdh9cb9ar7x9xhzhb1b` | default (w=64, k=5, euclidean, uniform) | 2026-05-21 16:08 UTC | _running_ |
-| `job_6q44ffms4m8gcr40r1bj3xwa1v` | optimized (w=128, k=11, euclidean, uniform) | 2026-05-21 17:11 UTC | _pending_ |
+| Config | Accuracy | F1 (healthy) | Precision | Recall | vs. published random-shot baseline |
+|---|---:|---:|---:|---:|---|
+| **Default** (w=64, k=5, euclidean, uniform) | **0.8504** | **0.9120** | 0.9889 | 0.8461 | was 67.2% / F1 0.795 → **+17.8pp acc / +0.117 F1** |
+| **Optimized** (w=128, k=11, euclidean, uniform) | **0.9195** | **0.9542** | 0.9955 | 0.9162 | was 50.7% / F1 0.651 → **+41.3pp acc / +0.303 F1** |
 
-For reference, the published pre-PR baseline on the same `omega_1_4_base` + 20M-row inference (with random-sample shots) was: default 67.2% / F1 0.795 (healthy); optimized 50.7% / F1 0.651 — i.e. the old optimizer was a net regression at full scale.
+**Two structural shifts from prep alone** (same model, same configs):
+
+1. **Optimization verdict flipped.** With random-shot prep, default beat optimized by 16.5pp ("use the default for production"). With contiguous-shot prep, optimized beats default by 6.9pp — the grid-search winner now actually generalizes to the full run.
+2. **Generic `omega_1_4_base` clears 92%**, comparable to Volve's fine-tuned `omega_1_3_surface` result on drilling data. The fault signal is strong once the n-shot examples represent contiguous time series.
+
+### Why the prediction count is smaller than the label count
+
+The evaluator may report fewer predictions than there are rows in `bearing_raw_labeled.csv`. This is expected; there are two distinct sources of gap:
+
+```
+Labeled CSV rows ............................... 20,152,320
+  − Shot snapshots excluded from inference (#100 + #950) .... 40,960   (interior gap)
+  = Inference file rows .......................... 20,111,360
+  − Trailing window (window_size − 1) .................. 63 / 127       (tail gap)
+  = Predictions ................................. 20,111,297 (default) / 20,111,233 (optimized)
+```
+
+- **Interior gap of 40,960 rows** — the two shot snapshots (#100 healthy, #950 degraded) are deliberately excluded from the inference file so the model isn't tested on the exact data it was trained on. They still appear in `bearing_raw_labeled.csv` (ground truth keeps everything), so a naive `predictions vs labels` row count off by ~41K is *by design*.
+- **Trailing gap of `window_size − 1`** — sliding-window inference with `step_size = 1` produces a prediction at the *end* of each window. The last `W − 1` rows of the inference file can't be a window endpoint (there aren't W more rows after them). At `window_size = 64` that's 63 rows, at `window_size = 128` it's 127 rows. So in the optimized job, the highest predicted timestamp is `20,152,319 − 127 = 20,152,192`.
+
+This does **not** bias the accuracy/F1 — the evaluator does an inner join on timestamp (`Matched: 20,111,233` with `Unmatched: 0` for the optimized job). Every prediction it makes is checked against ground truth; the 41K rows with no prediction simply aren't in the denominator.
 
 ## 1. Setup
 
