@@ -8,12 +8,16 @@ __pycache__/
 *.7z
 *.zip
 /tmp/
+outputs/
+.claude/
 
-# Include small bearing dataset files (large files must be regenerated locally)
-# Generate large files locally with: python 1_prepare_data/convert_bearing_data.py
-#                                    python 1_prepare_data/generate_labels.py
+# Files the example ships
+!data/head/
 !data/bearing_healthy.csv
 !data/bearing_degraded.csv
-!data/bearing_quick_test_200.csv
-!data/bearing_opt_slice.csv
-!data/bearing_nano_200.jsonl
+!data/bearing_quick_test.csv
+!data/bearing_quick_test_truth.csv
+!data/bearing_validation.csv
+!data/bearing_validation_truth.csv
+!data/bearing_test_truth.csv
+!data/bearing_zscore_stats.json
