@@ -224,22 +224,22 @@ The whole 900 MB `bearing_test.csv` (all 984 snapshots, seven days of vibration)
 
 | Head | Accuracy | Healthy recall | Degraded recall | Macro-F1 |
 |---|---:|---:|---:|---:|
-| Seed 2 | 95.6% | 96.8% | 94.1% | 0.955 |
+| Seed 2 | 96.1% | 96.7% | 95.3% | 0.960 |
 
 | Actual / predicted | healthy | degraded |
 |---|---:|---:|
-| healthy | 1,846,823 | 60,257 |
-| degraded | 98,021 | 1,565,809 |
+| healthy | 1,232,647 | 41,983 |
+| degraded | 51,758 | 1,057,462 |
 
-3,570,910 scored windows (250,665 span two snapshots, 1,216,250 are in head or validation snapshots). Accuracy by stage:
+2,383,850 scored windows (250,665 span two snapshots, 2,403,310 are in head or validation snapshots and not scored). Accuracy by stage:
 
 | Stage | Accuracy | Windows |
 |---|---:|---:|
-| Healthy (1–532) | 96.8% | 1,907,080 |
-| Early degradation (533–700) | 91.5% | 622,720 |
-| Late degradation (701–984) | 95.7% | 1,041,110 |
+| Healthy (1–532) | 96.7% | 1,274,630 |
+| Early degradation (533–700) | 92.1% | 428,120 |
+| Late degradation (701–984) | 97.3% | 681,100 |
 
-The whole run scores a little higher than the validation snapshots (macro-F1 0.955 vs 0.940), most in early degradation (91.5% vs 88.7%). One likely reason is coverage: validation uses only the first 2,048 rows (0.1 s) of each snapshot, while the test scores whole 1 s snapshots. About 3% of healthy windows are called `degraded`. More than half of the missed degraded windows (about 53,000 of 98,021) are in early degradation, where the bearing is only starting to change.
+The whole run scores a little higher than the validation snapshots (macro-F1 0.960 vs 0.940), most in early degradation (92.1% vs 88.7%). One likely reason is coverage: validation uses only the first 2,048 rows (0.1 s) of each snapshot, while the test scores whole 1 s snapshots. About 3% of healthy windows are called `degraded`. About two-thirds of the missed degraded windows (about 34,000 of 51,758) are in early degradation, where the bearing is only starting to change.
 
 ## Data attribution
 
