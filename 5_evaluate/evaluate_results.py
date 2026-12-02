@@ -16,8 +16,8 @@ prediction is matched to its rows by position, and the timestamp is checked.
 
 Ground truth is data/bearing_<input>_truth.csv: one row per snapshot piece in the input
 (first row, row count, first timestamp, label, role). A window is scored only if it lies
-inside one snapshot and that snapshot is held out (role test or validation); in the
-whole-run test file, windows in head snapshots are not scored. Results are also broken
+inside one snapshot whose role matches the input: validation snapshots in the
+validation file, test snapshots in the quick test and the whole-run file. Results are also broken
 down by stage of the run: healthy, early degradation and late degradation.
 """
 
@@ -33,7 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import atai  # noqa: E402
 
 INPUTS = {"quick": "bearing_quick_test.csv", "validation": "bearing_validation.csv", "test": "bearing_test.csv"}
-SCORED_ROLES = {"test", "validation"}
+SCORED_ROLE = {"quick": "test", "validation": "validation", "test": "test"}  # what each input scores
 SAMPLE_US = 50
 LATE_FROM = 700  # bearing 1's RMS jumps again after snapshot 700
 
@@ -85,7 +85,7 @@ def evaluate(job_id: str, run: str, step: int, window: int) -> dict:
         if start + window > seg["first"] + seg["rows"]:
             crossing += 1
             continue
-        if seg["role"] not in SCORED_ROLES:
+        if seg["role"] != SCORED_ROLE[run]:
             not_held_out += 1
             continue
         cm[seg["label"]][pred] += 1
@@ -107,7 +107,7 @@ def report(label: str, res: dict) -> None:
     correct = sum(cm[c][c] for c in atai.CLASSES)
     print(f"\n{label}: {res['windows']:,} windows, {total:,} scored "
           f"({res['crossing']:,} span two snapshots"
-          + (f", {res['not_held_out']:,} in head or validation snapshots" if res["not_held_out"] else "") + ")")
+          + (f", {res['not_held_out']:,} in head or validation snapshots, not scored" if res["not_held_out"] else "") + ")")
     if not total:
         return
     print(f"  accuracy {correct / total:.1%}")
